@@ -1,0 +1,92 @@
+# Multi-Repository AI Maintainer Controller
+
+This repository acts as the **coordinator** for an automated AI software maintainer. Running on a daily schedule via GitHub Actions, it selects a repository from a target list (`repos.json`), clones it using a GitHub Personal Access Token (PAT), proposes a code quality improvement (using OpenAI), executes that repository's test suites, and submits a Pull Request back to the target repository.
+
+## Architecture
+
+```text
+       [Coordinator Repo]
+       GitHub Actions (daily)
+               │
+               ▼
+      [ai_maintainer.py]
+               │ (Loads repos.json, picks one repo)
+               ▼
+       Clones Target Repo
+               │
+               ▼
+      Scans Target Files (filters by size/extension)
+               │
+               ▼
+      Requests AI Improvement (via OpenAI)
+               │
+               ▼
+      Runs Target Repo Test Suite (pytest, npm, cargo, go)
+               │
+               ▼
+   Pushes branch & opens Pull Request on Target Repo
+```
+
+## Setup Instructions
+
+### 1. Store GitHub Personal Access Token (PAT)
+Since the coordinator needs permissions to access, clone, commit, and create pull requests on **other** repositories:
+1. Generate a Personal Access Token (PAT) from your GitHub account:
+   - Go to **Settings** → **Developer settings** → **Personal access tokens** (classic or fine-grained).
+   - Ensure it has permissions to write to code (repositories) and pull requests for the target repositories.
+2. Go to your **Coordinator repository** settings page on GitHub.
+3. Navigate to **Settings** → **Secrets and variables** → **Actions**.
+4. Click **New repository secret**.
+5. Set the **Name** to: `PERSONAL_ACCESS_TOKEN`
+6. Set the **Value** to your newly generated PAT.
+7. Click **Add secret**.
+
+### 2. Store OpenAI API Key
+1. In the **Coordinator repository** settings page.
+2. Go to **Settings** → **Secrets and variables** → **Actions**.
+3. Click **New repository secret**.
+4. Set the **Name** to: `OPENAI_API_KEY`
+5. Set the **Value** to your OpenAI API key (starts with `sk-...`).
+6. Click **Add secret**.
+
+### 2b. Store Azure OpenAI Credentials (Alternative)
+If you are using **Azure OpenAI** instead of standard OpenAI:
+1. In the **Coordinator repository** settings page, go to **Settings** → **Secrets and variables** → **Actions**.
+2. Add the following repository secrets:
+   - `AZURE_OPENAI_ENDPOINT`: Your Azure OpenAI endpoint URL (e.g. `https://your-resource.openai.azure.com/`).
+   - `AZURE_OPENAI_API_KEY`: Your Azure OpenAI API key.
+   - `AZURE_OPENAI_DEPLOYMENT_NAME`: The deployment name of your model (e.g., `gpt-4o-mini`).
+   - `AZURE_OPENAI_API_VERSION` (Optional): The API version to target (defaults to `2024-02-15-preview`).
+
+### 3. Configure target repositories in `repos.json`
+Specify the target repositories you want the agent to maintain daily in the `repos.json` configuration file:
+```json
+{
+  "repos": [
+    "github-username/my-first-repository",
+    "github-username/my-second-repository"
+  ]
+}
+```
+
+## Local Development & Testing
+
+### Dry Run (Mock Mode)
+If you run the maintainer script locally and do not set `PERSONAL_ACCESS_TOKEN` or `OPENAI_API_KEY`, the script automatically enters **dry-run mode** using a simulated update:
+- It will select a file in your local directory.
+- It will write a mock modification, run local tests, and display what would be pushed.
+
+Run the maintainer:
+```bash
+python ai_maintainer.py
+```
+
+### Run with API Key
+To test with actual API integrations locally, set the environment variables in your terminal:
+```bash
+# Windows PowerShell
+$env:PERSONAL_ACCESS_TOKEN="your_github_pat"
+$env:OPENAI_API_KEY="your_openai_api_key"
+
+python ai_maintainer.py
+```
