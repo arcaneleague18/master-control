@@ -149,6 +149,16 @@ def detect_and_run_tests(root_dir: str) -> Tuple[bool, str]:
     print("No automated test suite detected. Skipping test runs.")
     return True, "No tests found."
 
+def normalize_repo_name(repo: str) -> str:
+    """Extracts 'owner/repo' from potential full GitHub URLs."""
+    repo = repo.strip()
+    for prefix in ["https://github.com/", "http://github.com/", "github.com/"]:
+        if repo.startswith(prefix):
+            repo = repo[len(prefix):]
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    return repo.strip("/")
+
 def fetch_default_branch(repo: str, token: str) -> str:
     """Queries GitHub REST API to find the default branch for the repository."""
     url = f"https://api.github.com/repos/{repo}"
@@ -214,7 +224,8 @@ def main():
         
     # Pick repository sequentially based on the current day of the year (round-robin)
     day_of_year = datetime.date.today().timetuple().tm_yday
-    selected_repo = repos[day_of_year % len(repos)]
+    selected_repo_raw = repos[day_of_year % len(repos)]
+    selected_repo = normalize_repo_name(selected_repo_raw)
     print(f"Selected repository for today's run: {selected_repo}")
     
     pat = os.environ.get("PERSONAL_ACCESS_TOKEN")
