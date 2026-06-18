@@ -359,13 +359,33 @@ def main():
     
     # Git stage, branch, commit, and push
     try:
-        subprocess.run(["git", "checkout", "-b", branch_name], cwd=target_dir, check=True)
-        subprocess.run(["git", "add", rel_path], cwd=target_dir, check=True)
-        subprocess.run(["git", "commit", "-m", f"style: {explanation}"], cwd=target_dir, check=True)
+        # Checkout branch
+        res = subprocess.run(["git", "checkout", "-b", branch_name], cwd=target_dir, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
+            
+        # Add file
+        res = subprocess.run(["git", "add", rel_path], cwd=target_dir, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
+            
+        # Commit
+        res = subprocess.run(["git", "commit", "-m", f"style: {explanation}"], cwd=target_dir, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
+            
+        # Push using custom configuration to bypass GITHUB_TOKEN extra headers from checkout action
         print(f"Pushing branch {branch_name} to origin...")
-        subprocess.run(["git", "push", "-u", "origin", branch_name], cwd=target_dir, check=True)
+        res = subprocess.run(["git", "-c", "http.extraheader=", "push", "-u", "origin", branch_name], cwd=target_dir, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
+            
     except subprocess.CalledProcessError as e:
         print(f"Git execution failed: {e}")
+        if hasattr(e, 'stderr') and e.stderr:
+            print(f"Git stderr:\n{e.stderr}")
+        if hasattr(e, 'output') and e.output:
+            print(f"Git stdout:\n{e.output}")
         shutil.rmtree(target_dir, ignore_errors=True)
         sys.exit(1)
         
