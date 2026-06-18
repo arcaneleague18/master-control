@@ -315,6 +315,8 @@ def main():
         print("Requesting improvements from OpenAI...")
         try:
             explanation, modified_content = call_openai_agent(selected_file, original_content)
+            if not isinstance(modified_content, str):
+                modified_content = json.dumps(modified_content, indent=2)
         except Exception as e:
             print(f"Failed to generate improvements: {e}")
             shutil.rmtree(target_dir, ignore_errors=True)
