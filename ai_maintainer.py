@@ -70,8 +70,8 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
         if not api_key:
             raise ValueError("AZURE_OPENAI_API_KEY or OPENAI_API_KEY must be set for Azure OpenAI.")
         
-        deployment_name = os.environ.get("AZURE_OPENAI_DEPLOYMENT_NAME", "gpt-4o-mini")
-        api_version = os.environ.get("AZURE_OPENAI_API_VERSION", "2024-02-15-preview")
+        deployment_name = os.environ.get("AZURE_OPENAI_DEPLOYMENT_NAME") or "gpt-4o-mini"
+        api_version = os.environ.get("AZURE_OPENAI_API_VERSION") or "2024-02-15-preview"
         
         client = AzureOpenAI(
             api_key=api_key,
