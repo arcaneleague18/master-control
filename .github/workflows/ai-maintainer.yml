@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install openai pytest requests
+        run: pip install openai pytest requests azure-identity
 
       - name: Run AI Maintainer Orchestrator
         run: python ai_maintainer.py

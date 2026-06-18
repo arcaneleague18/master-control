@@ -65,19 +65,35 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
     user_prompt = f"File relative path: {os.path.relpath(filepath)}\n\nFile content:\n{content}"
     
     if azure_endpoint:
-        from openai import AzureOpenAI
         api_key = os.environ.get("AZURE_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
-        if not api_key:
-            raise ValueError("AZURE_OPENAI_API_KEY or OPENAI_API_KEY must be set for Azure OpenAI.")
-        
         deployment_name = os.environ.get("AZURE_OPENAI_DEPLOYMENT_NAME") or "gpt-4o-mini"
-        api_version = os.environ.get("AZURE_OPENAI_API_VERSION") or "2024-02-15-preview"
         
-        client = AzureOpenAI(
-            api_key=api_key,
-            api_version=api_version,
-            azure_endpoint=azure_endpoint
-        )
+        if not api_key:
+            # Use Azure AD Token authentication (bearer token provider)
+            try:
+                from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+                from openai import OpenAI
+                
+                print("No API Key found. Initializing Azure OpenAI using Azure AD Token authentication...")
+                token_provider = get_bearer_token_provider(DefaultAzureCredential(), "https://ai.azure.com/.default")
+                client = OpenAI(
+                    base_url=azure_endpoint,
+                    api_key=token_provider
+                )
+            except ImportError as e:
+                raise ValueError(
+                    "Azure AD Token authentication requested but dependencies are missing. "
+                    "Please install 'azure-identity'."
+                ) from e
+        else:
+            # Standard Azure OpenAI API Key auth
+            from openai import AzureOpenAI
+            api_version = os.environ.get("AZURE_OPENAI_API_VERSION") or "2024-02-15-preview"
+            client = AzureOpenAI(
+                api_key=api_key,
+                api_version=api_version,
+                azure_endpoint=azure_endpoint
+            )
         model = deployment_name
     else:
         from openai import OpenAI
@@ -233,7 +249,8 @@ def main():
     azure_key = os.environ.get("AZURE_OPENAI_API_KEY")
     azure_endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT")
     
-    has_credentials = pat and (openai_key or (azure_endpoint and (azure_key or openai_key)))
+    # Credentials are present if we have a PAT, and either an OpenAI key, an Azure key, or an Azure endpoint (using AAD Auth)
+    has_credentials = pat and (openai_key or azure_key or azure_endpoint)
     is_dry_run = not has_credentials
     
     if is_dry_run:

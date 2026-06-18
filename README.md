@@ -54,7 +54,7 @@ If you are using **Azure OpenAI** instead of standard OpenAI:
 1. In the **Coordinator repository** settings page, go to **Settings** → **Secrets and variables** → **Actions**.
 2. Add the following repository secrets:
    - `AZURE_OPENAI_ENDPOINT`: Your Azure OpenAI endpoint URL (e.g. `https://your-resource.openai.azure.com/`).
-   - `AZURE_OPENAI_API_KEY`: Your Azure OpenAI API key.
+   - `AZURE_OPENAI_API_KEY` (Optional): Your Azure OpenAI API key. If omitted, the script automatically attempts token-based authentication using **Azure Active Directory (AAD)** via `DefaultAzureCredential()`.
    - `AZURE_OPENAI_DEPLOYMENT_NAME`: The deployment name of your model (e.g., `gpt-4o-mini`).
    - `AZURE_OPENAI_API_VERSION` (Optional): The API version to target (defaults to `2024-02-15-preview`).
 
