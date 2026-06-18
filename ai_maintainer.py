@@ -86,14 +86,23 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
                     "Please install 'azure-identity'."
                 ) from e
         else:
-            # Standard Azure OpenAI API Key auth
-            from openai import AzureOpenAI
-            api_version = os.environ.get("AZURE_OPENAI_API_VERSION") or "2024-02-15-preview"
-            client = AzureOpenAI(
-                api_key=api_key,
-                api_version=api_version,
-                azure_endpoint=azure_endpoint
-            )
+            # Key-based authentication (detect Azure AI Foundry vs Azure Portal/Resource)
+            if "services.ai.azure.com" in azure_endpoint or "api/projects" in azure_endpoint or not os.environ.get("AZURE_OPENAI_API_VERSION"):
+                from openai import OpenAI
+                print("Initializing Azure AI Foundry client with API Key...")
+                client = OpenAI(
+                    base_url=azure_endpoint,
+                    api_key=api_key
+                )
+            else:
+                from openai import AzureOpenAI
+                print("Initializing standard Azure OpenAI Portal client with API Key...")
+                api_version = os.environ.get("AZURE_OPENAI_API_VERSION") or "2024-02-15-preview"
+                client = AzureOpenAI(
+                    api_key=api_key,
+                    api_version=api_version,
+                    azure_endpoint=azure_endpoint
+                )
         model = deployment_name
     else:
         from openai import OpenAI
