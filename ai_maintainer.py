@@ -78,7 +78,7 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
                 token_provider = get_bearer_token_provider(DefaultAzureCredential(), "https://ai.azure.com/.default")
                 client = OpenAI(
                     base_url=azure_endpoint,
-                    api_key=token_provider
+                    api_key=token_provider,
                 )
             except ImportError as e:
                 raise ValueError(
@@ -113,6 +113,11 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
         client = OpenAI(api_key=api_key)
         model = "gpt-4o-mini"
     
+    try:
+        temperature = float(os.environ.get("AI_TEMPERATURE", "0.7"))
+    except ValueError:
+        temperature = 0.7
+        
     response = client.chat.completions.create(
         model=model,
         messages=[
@@ -120,7 +125,7 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
             {"role": "user", "content": user_prompt}
         ],
         response_format={"type": "json_object"},
-        temperature=0.2
+        temperature=temperature
     )
     
     result_text = response.choices[0].message.content
