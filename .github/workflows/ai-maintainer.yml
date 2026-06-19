@@ -2,7 +2,7 @@ name: AI Maintainer Controller
 
 on:
   schedule:
-    - cron: "0 18 * * *"
+    - cron: "37 12 * * *"
   workflow_dispatch:
 
 jobs:
