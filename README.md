@@ -95,3 +95,10 @@ python ai_maintainer.py
 You can control the creativity of the AI maintenance proposals by configuring the **temperature** parameter:
 - **Environment Variable**: `AI_TEMPERATURE` (e.g. `0.2` for highly consistent refactoring, `0.7` for more creative suggestions). Defaults to `0.2`.
 - **GitHub Actions Configuration**: You can set this variable globally for your workflow by going to your repository **Settings** → **Secrets and variables** → **Variables** → **New repository variable**. Name it `AI_TEMPERATURE` and assign a value between `0.0` and `1.0`.
+
+### Custom Commit Attribution
+By default, commits are attributed to `github-actions[bot]`. To attribute commits to your own GitHub profile (with your avatar and contribution graph count):
+1. In your coordinator repository, go to **Settings** → **Secrets and variables** → **Variables**.
+2. Add the following repository variables:
+   - `GIT_COMMIT_AUTHOR_NAME`: Your GitHub username (or real name).
+   - `GIT_COMMIT_AUTHOR_EMAIL`: The email address associated with your GitHub account (which you use to commit code).

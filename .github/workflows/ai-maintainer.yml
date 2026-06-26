@@ -2,7 +2,7 @@ name: AI Maintainer Controller
 
 on:
   schedule:
-    - cron: "37 12,13 * * *"
+    - cron: "37 11,12 * * *"
   workflow_dispatch:
 
 jobs:
@@ -39,3 +39,5 @@ jobs:
           AZURE_OPENAI_DEPLOYMENT_NAME: ${{ secrets.AZURE_OPENAI_DEPLOYMENT_NAME }}
           AZURE_OPENAI_API_VERSION: ${{ secrets.AZURE_OPENAI_API_VERSION }}
           AI_TEMPERATURE: ${{ vars.AI_TEMPERATURE }}
+          GIT_COMMIT_AUTHOR_NAME: ${{ vars.GIT_COMMIT_AUTHOR_NAME }}
+          GIT_COMMIT_AUTHOR_EMAIL: ${{ vars.GIT_COMMIT_AUTHOR_EMAIL }}

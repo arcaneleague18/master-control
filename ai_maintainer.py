@@ -6,10 +6,10 @@ import json
 import shutil
 import datetime
 import urllib.request
-from typing import List, Tuple, Optional
+from typing import List, Tuple, Dict, Any
 
 # Cost controls and limit guidelines
-MAX_FILE_SIZE_BYTES = 50 * 1024  # 50 KB
+MAX_CODEBASE_CONTEXT_SIZE = 150 * 1024  # 150 KB limit for total codebase context sent to AI
 EXCLUDED_DIR_NAMES = {
     ".git", ".github", "venv", ".venv", "node_modules", 
     "__pycache__", ".pytest_cache", "build", "dist", "egg-info"
@@ -37,32 +37,31 @@ def get_candidate_files(root_dir: str) -> List[str]:
                 continue
             
             full_path = os.path.join(dirpath, file)
-            try:
-                size = os.path.getsize(full_path)
-                if 0 < size <= MAX_FILE_SIZE_BYTES:
-                    candidates.append(full_path)
-            except OSError:
-                continue
+            candidates.append(full_path)
     return candidates
 
-def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
-    """Calls OpenAI or Azure OpenAI API using the official SDK to generate a single safe codebase improvement."""
+def call_openai_agent(codebase_context: str) -> Tuple[str, List[Dict[str, Any]]]:
+    """Calls OpenAI or Azure OpenAI API using the official SDK to generate codebase improvements."""
     azure_endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT")
     
     system_prompt = (
-        "You are an expert AI software maintenance agent.\n"
-        "Your task is to analyze the provided file and suggest exactly one small, safe improvement.\n\n"
+        "You are an expert AI software maintenance agent with access to the entire target codebase.\n"
+        "Your task is to analyze the codebase and suggest a set of safe codebase improvements "
+        "(e.g. security fixes, unit test coverage, code documentation/comments, minor refactoring, styling/formatting).\n\n"
         "Rules:\n"
-        "1. Make meaningful improvements.\n"
-        "2. Focus on: improving documentation/comments, fixing errors, refactoring small functions, or removing dead/unused code.\n"
-        "3. Preserve all functionality and do NOT change API signatures, build pipelines, or database schemas.\n"
-        "4. Output MUST be valid JSON with two fields:\n"
-        "   - 'explanation': A clear, short description of what you changed and why.\n"
-        "   - 'modified_content': The complete contents of the file after the improvement.\n"
-        "5. Do NOT include markdown code blocks around the JSON output."
+        "1. Make safe, high-quality improvements. You may modify multiple files if necessary "
+        "(e.g. updating a source code function and updating its corresponding test/documentation file).\n"
+        "2. Do NOT change public API contract signatures unless absolutely necessary and safe. "
+        "Do NOT break existing functionality, build systems, or database schemas.\n"
+        "3. Output MUST be valid JSON with two fields:\n"
+        "   - 'explanation': A clear, concise description of all the changes you made and why (suitable for a PR description).\n"
+        "   - 'changes': An array of objects, where each object represents a single file modification and has:\n"
+        "     * 'filepath': The relative path of the file to modify (exactly matching one of the paths in the codebase context).\n"
+        "     * 'modified_content': The complete, updated contents of the file.\n"
+        "4. Do NOT include markdown code blocks around the JSON output."
     )
     
-    user_prompt = f"File relative path: {os.path.relpath(filepath)}\n\nFile content:\n{content}"
+    user_prompt = f"Codebase Context:\n\n{codebase_context}"
     
     if azure_endpoint:
         api_key = os.environ.get("AZURE_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
@@ -131,9 +130,9 @@ def call_openai_agent(filepath: str, content: str) -> Tuple[str, str]:
     result_text = response.choices[0].message.content
     result = json.loads(result_text)
     
-    explanation = result.get("explanation", "improvement")
-    modified_content = result.get("modified_content", content)
-    return explanation, modified_content
+    explanation = result.get("explanation", "AI Maintainer improvements")
+    changes = result.get("changes", [])
+    return explanation, changes
 
 def detect_and_run_tests(root_dir: str) -> Tuple[bool, str]:
     """Detects standard test suites in the repository and runs them."""
@@ -228,7 +227,6 @@ def create_pull_request(repo: str, branch: str, base_branch: str, title: str, bo
             print(f"Successfully created Pull Request: {res_data.get('html_url')}")
             return True
     except Exception as e:
-        # If PR already exists, it might fail. Let's inspect response
         print(f"Failed to submit Pull Request to GitHub API: {e}")
         return False
 
@@ -263,13 +261,12 @@ def main():
     azure_key = os.environ.get("AZURE_OPENAI_API_KEY")
     azure_endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT")
     
-    # Credentials are present if we have a PAT, and either an OpenAI key, an Azure key, or an Azure endpoint (using AAD Auth)
+    # Credentials check
     has_credentials = pat and (openai_key or azure_key or azure_endpoint)
     is_dry_run = not has_credentials
     
     if is_dry_run:
         print("Required credentials (PERSONAL_ACCESS_TOKEN + API key/endpoint) are missing. Running in DRY-RUN/MOCK mode.")
-        # For dry-runs on local machines without PAT, we can simulate on the local coordinator repo
         target_dir = root_dir
         selected_repo = "local/coordinator"
     else:
@@ -286,8 +283,10 @@ def main():
             sys.exit(1)
             
         # Configure commit details in temporary repository
-        subprocess.run(["git", "config", "user.name", "github-actions[bot]"], cwd=target_dir)
-        subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=target_dir)
+        author_name = os.environ.get("GIT_COMMIT_AUTHOR_NAME") or "github-actions[bot]"
+        author_email = os.environ.get("GIT_COMMIT_AUTHOR_EMAIL") or "41898282+github-actions[bot]@users.noreply.github.com"
+        subprocess.run(["git", "config", "user.name", author_name], cwd=target_dir)
+        subprocess.run(["git", "config", "user.email", author_email], cwd=target_dir)
         
     candidates = get_candidate_files(target_dir)
     if not candidates:
@@ -296,92 +295,161 @@ def main():
             shutil.rmtree(target_dir, ignore_errors=True)
         sys.exit(0)
         
-    selected_file = random.choice(candidates)
-    rel_path = os.path.relpath(selected_file, target_dir)
-    print(f"Selected file for maintenance: {rel_path}")
+    # Read files up to the context size budget
+    codebase_context = ""
+    total_size = 0
+    original_contents = {}
     
-    try:
-        with open(selected_file, "r", encoding="utf-8") as f:
-            original_content = f.read()
-    except Exception as e:
-        print(f"Failed to read file: {e}")
-        if not is_dry_run:
-            shutil.rmtree(target_dir, ignore_errors=True)
-        sys.exit(1)
-        
+    for filepath in candidates:
+        rel_path = os.path.relpath(filepath, target_dir)
+        try:
+            size = os.path.getsize(filepath)
+            if total_size + size <= MAX_CODEBASE_CONTEXT_SIZE:
+                with open(filepath, "r", encoding="utf-8") as f:
+                    content = f.read()
+                original_contents[rel_path] = content
+                codebase_context += f"--- START FILE: {rel_path} ---\n{content}\n--- END FILE: {rel_path} ---\n\n"
+                total_size += size
+            else:
+                codebase_context += f"--- FILE: {rel_path} (skipped: context size limit reached) ---\n\n"
+        except Exception as e:
+            print(f"Skipping context reading for {rel_path}: {e}")
+            
     if is_dry_run:
-        # Dry-run update
-        explanation = "Add a simulated maintenance comment"
-        if selected_file.endswith(".md"):
-            modified_content = original_content + f"\n\n<!-- update: {random.randint(1000, 9999)} -->\n"
+        # Mock dry-run changes
+        explanation = "Simulated codebase-aware maintenance (documentation updates)"
+        # Choose a file to modify from the scanned file list
+        random_rel_path = random.choice(list(original_contents.keys()))
+        orig_content = original_contents[random_rel_path]
+        
+        if random_rel_path.endswith(".md"):
+            mod_content = orig_content + f"\n\n<!-- update: {random.randint(1000, 9999)} -->\n"
         else:
-            modified_content = f'# check: {random.randint(1000, 9999)}\n' + original_content
+            mod_content = f'# check: {random.randint(1000, 9999)}\n' + orig_content
+            
+        proposed_changes = [{
+            "filepath": random_rel_path,
+            "modified_content": mod_content
+        }]
     else:
         print("Requesting improvements from OpenAI...")
         try:
-            explanation, modified_content = call_openai_agent(selected_file, original_content)
-            if not isinstance(modified_content, str):
-                modified_content = json.dumps(modified_content, indent=2)
+            explanation, proposed_changes = call_openai_agent(codebase_context)
         except Exception as e:
             print(f"Failed to generate improvements: {e}")
             shutil.rmtree(target_dir, ignore_errors=True)
             sys.exit(1)
             
-    if original_content == modified_content:
+    if not proposed_changes:
         print("AI proposed no changes. Exiting.")
         if not is_dry_run:
             shutil.rmtree(target_dir, ignore_errors=True)
         sys.exit(0)
         
-    # Apply changes
-    try:
-        with open(selected_file, "w", encoding="utf-8") as f:
-            f.write(modified_content)
-    except Exception as e:
-        print(f"Failed to write changes to {rel_path}: {e}")
+    backups = {}
+    applied_changes = []
+    
+    # Apply changes with sandbox validation and backup safety
+    for change in proposed_changes:
+        rel_path = change.get("filepath", "").strip()
+        if not rel_path:
+            continue
+            
+        # Security sanity check: resolve path and verify it is located inside target_dir
+        target_file_path = os.path.abspath(os.path.join(target_dir, rel_path))
+        if not target_file_path.startswith(os.path.abspath(target_dir) + os.sep):
+            print(f"Security Warning: Skipping writing to file outside target directory: {rel_path}")
+            continue
+            
+        # Serialize modified content if the model returned it as a structure instead of string
+        modified_content = change.get("modified_content", "")
+        if not isinstance(modified_content, str):
+            modified_content = json.dumps(modified_content, indent=2)
+            
+        # Skip if nothing actually changed
+        orig_content = original_contents.get(rel_path)
+        if orig_content is not None and orig_content == modified_content:
+            continue
+            
+        # Create folder structure if it doesn't exist
+        os.makedirs(os.path.dirname(target_file_path), exist_ok=True)
+        
+        # Backup original file if it exists
+        if os.path.exists(target_file_path):
+            backup_path = target_file_path + ".bak"
+            shutil.copy2(target_file_path, backup_path)
+            backups[target_file_path] = backup_path
+            
+        try:
+            with open(target_file_path, "w", encoding="utf-8") as f:
+                f.write(modified_content)
+            applied_changes.append(rel_path)
+            print(f"Applied change to: {rel_path}")
+        except Exception as e:
+            print(f"Failed to write changes to {rel_path}: {e}")
+            # Restore all backups on write failure
+            for orig, bak in backups.items():
+                shutil.move(bak, orig)
+            if not is_dry_run:
+                shutil.rmtree(target_dir, ignore_errors=True)
+            sys.exit(1)
+            
+    if not applied_changes:
+        print("No modifications were written. Exiting.")
         if not is_dry_run:
             shutil.rmtree(target_dir, ignore_errors=True)
-        sys.exit(1)
+        sys.exit(0)
         
-    # Execute safety check test runs
+    # Execute safety checks
     tests_passed, test_log = detect_and_run_tests(target_dir)
     
     if not tests_passed:
-        print("Safety checks FAILED! Aborting maintenance updates.")
+        print("Safety checks FAILED! Reverting all modified files.")
         print(f"Test Logs:\n{test_log}")
+        
+        # Restore backups
+        for orig, bak in backups.items():
+            if os.path.exists(bak):
+                shutil.move(bak, orig)
+                
         if not is_dry_run:
             shutil.rmtree(target_dir, ignore_errors=True)
         sys.exit(1)
         
-    print("Safety checks PASSED. Proceeding to submit changes.")
-    
+    print("Safety checks PASSED. Cleaning up backup copies...")
+    # Delete backup copies
+    for orig, bak in backups.items():
+        if os.path.exists(bak):
+            os.remove(bak)
+            
     if is_dry_run:
         print("[DRY-RUN] Changes would be pushed and Pull Request created.")
-        print(f"Proposed modification:\n{explanation}")
+        print(f"PR Description:\n{explanation}")
         sys.exit(0)
         
-    # Fetch default branch of the target repo to serve as base branch
+    # Fetch default branch of target repo
     base_branch = fetch_default_branch(selected_repo, pat)
-    branch_name = f"maintenance-{random.randint(1000, 9999)}"
+    branch_name = f"ai-maintenance-{random.randint(1000, 9999)}"
     
-    # Git stage, branch, commit, and push
+    # Git stage, branch, commit, and push changes
     try:
         # Checkout branch
         res = subprocess.run(["git", "checkout", "-b", branch_name], cwd=target_dir, capture_output=True, text=True)
         if res.returncode != 0:
             raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
             
-        # Add file
-        res = subprocess.run(["git", "add", rel_path], cwd=target_dir, capture_output=True, text=True)
-        if res.returncode != 0:
-            raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
-            
+        # Add all modified files
+        for rel_path in applied_changes:
+            res = subprocess.run(["git", "add", rel_path], cwd=target_dir, capture_output=True, text=True)
+            if res.returncode != 0:
+                raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
+                
         # Commit
-        res = subprocess.run(["git", "commit", "-m", f"style: {explanation}"], cwd=target_dir, capture_output=True, text=True)
+        res = subprocess.run(["git", "commit", "-m", f"style: {explanation[:100]}"], cwd=target_dir, capture_output=True, text=True)
         if res.returncode != 0:
             raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
             
-        # Push using custom configuration to bypass GITHUB_TOKEN extra headers from checkout action
+        # Push using custom config to bypass GITHUB_TOKEN extra headers
         print(f"Pushing branch {branch_name} to origin...")
         res = subprocess.run(["git", "-c", "http.extraheader=", "push", "-u", "origin", branch_name], cwd=target_dir, capture_output=True, text=True)
         if res.returncode != 0:
@@ -397,10 +465,12 @@ def main():
         sys.exit(1)
         
     # Create Pull Request
-    pr_title = "Code Quality Improvements"
+    pr_title = "AI Maintenance: Code Quality Improvements"
     pr_body = (
-        f"- **Action:** {explanation}\n"
-        f"- **Target File:** `{rel_path}`\n"
+        f"Automated maintenance improvements generated by the AI agent:\n\n"
+        f"- **Explanation:** {explanation}\n"
+        f"- **Modified Files:**\n" + "\n".join(f"  * `{file}`" for file in applied_changes) + "\n"
+        f"- **Verification:** Safety test suite run passed successfully.\n"
     )
     
     pr_success = create_pull_request(
