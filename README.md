@@ -4,27 +4,26 @@ This repository acts as the **coordinator** for an automated AI software maintai
 
 ## Architecture
 
-```text
-       [Coordinator Repo]
-       GitHub Actions (daily)
-               │
-               ▼
-      [ai_maintainer.py]
-               │ (Loads repos.json, picks one repo)
-               ▼
-       Clones Target Repo
-               │
-               ▼
-      Scans Target Files (filters by size/extension)
-               │
-               ▼
-      Requests AI Improvement (via OpenAI)
-               │
-               ▼
-      Runs Target Repo Test Suite (pytest, npm, cargo, go)
-               │
-               ▼
-   Pushes branch & opens Pull Request on Target Repo
+```mermaid
+flowchart TD
+    subgraph Coordinator ["Coordinator Repository"]
+        A([🕒 Daily Cron Schedule]) --> B[⚙️ ai_maintainer.py]
+        B --> |Reads| C[(📄 repos.json)]
+    end
+    
+    subgraph Operations ["Automated Maintenance Workflow"]
+        C --> D[📥 Clone Target Repository]
+        D --> E[🔍 Scan Target Files & Pick Candidate]
+        E --> F[🧠 OpenAI/Azure AI Processing]
+        F --> G[🔨 Apply Code Changes Locally]
+        G --> H{🧪 Run Test Suites}
+    end
+    
+    subgraph TargetRepo ["Target Repository"]
+        H -- "✅ Tests Pass" --> I[🚀 Push Branch]
+        I --> J[🎉 Create Pull Request]
+        H -- "❌ Tests Fail" --> K[🛑 Abort/Revert]
+    end
 ```
 
 ## Setup Instructions
