@@ -19,7 +19,7 @@ EXCLUDED_FILE_NAMES = {
     "requirements.txt", "setup.py", "ai_maintainer.py", "repos.json"
 }
 SUPPORTED_EXTENSIONS = {
-    ".py", ".js", ".jsx", ".ts", ".tsx", ".md", ".json", ".go", ".rs", ".css"
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".md", ".json", ".go", ".rs", ".css", ".java", ".html"
 }
 
 def get_candidate_files(root_dir: str) -> List[str]:
