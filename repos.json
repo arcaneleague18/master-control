@@ -2,6 +2,8 @@
   "repos": [
     "https://github.com/arcaneleague18/web-vulnerability-scanner.git",
     "https://github.com/arcaneleague18/ml.git",
-    "https://github.com/arcaneleague18/CN.git"
+    "https://github.com/arcaneleague18/CN.git",
+    "https://github.com/arcaneleague18/nlp.git"
+
   ]
 }
