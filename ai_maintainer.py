@@ -250,9 +250,8 @@ def main():
         print("No target repositories defined in repos.json.")
         sys.exit(0)
         
-    # Pick repository sequentially based on the current day of the year (round-robin)
-    day_of_year = datetime.date.today().timetuple().tm_yday
-    selected_repo_raw = repos[day_of_year % len(repos)]
+    # Pick a random repository for each run to support multiple runs per day
+    selected_repo_raw = random.choice(repos)
     selected_repo = normalize_repo_name(selected_repo_raw)
     print(f"Selected repository for today's run: {selected_repo}")
     
