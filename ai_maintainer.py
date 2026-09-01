@@ -53,8 +53,9 @@ def call_openai_agent(codebase_context: str) -> Tuple[str, List[Dict[str, Any]]]
         "(e.g. updating a source code function and updating its corresponding test/documentation file).\n"
         "2. Do NOT change public API contract signatures unless absolutely necessary and safe. "
         "Do NOT break existing functionality, build systems, or database schemas.\n"
-        "3. Output MUST be valid JSON with two fields:\n"
-        "   - 'explanation': A clear, concise description of all the changes you made and why (suitable for a PR description).\n"
+        "3. Output MUST be valid JSON with three fields:\n"
+        "   - 'commit_message': A short git commit message (max 10 words, no period at the end). Example: 'Add input validation to user registration'.\n"
+        "   - 'explanation': A clear, brief description of all the changes you made and why (suitable for a PR description).\n"
         "   - 'changes': An array of objects, where each object represents a single file modification and has:\n"
         "     * 'filepath': The relative path of the file to modify (exactly matching one of the paths in the codebase context).\n"
         "     * 'modified_content': The complete, updated contents of the file.\n"
@@ -130,9 +131,10 @@ def call_openai_agent(codebase_context: str) -> Tuple[str, List[Dict[str, Any]]]
     result_text = response.choices[0].message.content
     result = json.loads(result_text)
     
+    commit_message = result.get("commit_message", "Improve code quality")
     explanation = result.get("explanation", "improvements")
     changes = result.get("changes", [])
-    return explanation, changes
+    return commit_message, explanation, changes
 
 def detect_and_run_tests(root_dir: str) -> Tuple[bool, str]:
     """Detects standard test suites in the repository and runs them."""
@@ -316,6 +318,7 @@ def main():
             
     if is_dry_run:
         # Mock dry-run changes
+        commit_message = "Simulated maintenance update"
         explanation = "Simulated codebase-aware maintenance (documentation updates)"
         # Choose a file to modify from the scanned file list
         random_rel_path = random.choice(list(original_contents.keys()))
@@ -333,7 +336,7 @@ def main():
     else:
         print("Requesting improvements from OpenAI...")
         try:
-            explanation, proposed_changes = call_openai_agent(codebase_context)
+            commit_message, explanation, proposed_changes = call_openai_agent(codebase_context)
         except Exception as e:
             print(f"Failed to generate improvements: {e}")
             shutil.rmtree(target_dir, ignore_errors=True)
@@ -443,8 +446,8 @@ def main():
             if res.returncode != 0:
                 raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
                 
-        # Commit
-        res = subprocess.run(["git", "commit", "-m", f"style: {explanation[:100]}"], cwd=target_dir, capture_output=True, text=True)
+        # Commit with the AI-generated short message
+        res = subprocess.run(["git", "commit", "-m", commit_message], cwd=target_dir, capture_output=True, text=True)
         if res.returncode != 0:
             raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
             
