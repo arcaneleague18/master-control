@@ -1,30 +1,71 @@
 # Multi-Repository AI Maintainer Controller
 
-This repository acts as the **coordinator** for an automated AI software maintainer. Running on a daily schedule via GitHub Actions, it selects a repository from a target list (`repos.json`), clones it using a GitHub Personal Access Token (PAT), proposes a code quality improvement (using OpenAI), executes that repository's test suites, and submits a Pull Request back to the target repository.
+This repository acts as the **central coordinator** for an automated AI software maintainer. Running on a schedule via GitHub Actions, it serves as a safety net for your GitHub activity:
+1. **Activity Check**: It first checks your global GitHub activity. If you've already made commits today anywhere on GitHub, the workflow **skips automatically**.
+2. **Autonomous Maintenance**: If no commits have been made today, it picks a repository from `repos.json`, ingests the codebase context, generates high-quality improvements using OpenAI or Azure OpenAI, verifies changes against automated test suites, and submits a Pull Request with a clean one-liner commit message attributed directly to your profile.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    subgraph Coordinator ["Coordinator Repository"]
-        A([🕒 Daily Cron Schedule]) --> B[⚙️ ai_maintainer.py]
-        B --> |Reads| C[(📄 repos.json)]
+    subgraph Trigger ["1. Trigger & Activity Gatekeeper"]
+        A([🕒 Scheduled Cron / Manual Trigger]) --> B[🔍 check-activity Job]
+        B -->|GitHub Search Commits API| C{User committed anywhere<br>on GitHub today?}
+        C -- "Yes (Commits > 0)" --> D[🛑 Skip Execution<br><i>User was already active</i>]
+        C -- "No (Zero commits)" --> E[🚀 Trigger maintain Job]
     end
-    
-    subgraph Operations ["Automated Maintenance Workflow"]
-        C --> D[📥 Clone Target Repository]
-        D --> E[🔍 Scan Target Files & Pick Candidate]
-        E --> F[🧠 OpenAI/Azure AI Processing]
-        F --> G[🔨 Apply Code Changes Locally]
-        G --> H{🧪 Run Test Suites}
+
+    subgraph Coordinator ["2. Coordinator Repository"]
+        E --> F[⚙️ ai_maintainer.py]
+        F --> G[(📄 repos.json)]
+        G -->|random.choice| H[🎲 Select Target Repository]
     end
-    
-    subgraph TargetRepo ["Target Repository"]
-        H -- "✅ Tests Pass" --> I[🚀 Push Branch]
-        I --> J[🎉 Create Pull Request]
-        H -- "❌ Tests Fail" --> K[🛑 Abort/Revert]
+
+    subgraph Operations ["3. Sandbox & AI Engine"]
+        H --> I[📥 Clone Target Repo via PAT]
+        I --> J[👤 Set Git Author Identity]
+        J --> K[📂 Scan Files & Build Context<br><i>up to 150 KB budget</i>]
+        K --> L[🧠 OpenAI / Azure OpenAI]
+        L -->|Structured JSON| M[📝 One-Liner Commit Message<br>+ PR Explanation + Code Diffs]
+        M --> N[🔨 Apply Changes to Sandbox]
+        N --> O{🧪 Run Test Suites<br><i>pytest / npm / cargo / go</i>}
     end
+
+    subgraph TargetRepo ["4. Target Repository Delivery"]
+        O -- "❌ Tests Fail" --> P[🔄 Rollback Backups & Abort]
+        O -- "✅ Tests Pass" --> Q[🌿 Create Dedicated Branch]
+        Q --> R[💬 Commit with One-Liner Message]
+        R --> S[⬆️ Push Branch to Origin]
+        S --> T[🎉 Open Pull Request via GitHub API]
+    end
+
+    style D fill:#2b2b2b,stroke:#888,stroke-dasharray: 5 5
+    style P fill:#4a1515,stroke:#e74c3c
+    style T fill:#163d20,stroke:#2ecc71
 ```
+
+### Workflow Pipeline Breakdown
+
+1. **Global Activity Gatekeeper (`check-activity`)**:
+   - Queries the GitHub Search Commits API (`author:<user> committer-date:<today>`) across all public and accessible private repositories.
+   - If activity is detected, the run gracefully halts without modifying any repositories or burning LLM tokens.
+
+2. **Target Repository Selection**:
+   - Reads `repos.json` and selects a repository randomly via `random.choice()`, allowing multiple executions per day to target different repositories evenly.
+
+3. **Codebase-Aware AI Generation**:
+   - Clones the target repository into an isolated sandbox (`temp_clone`) using your GitHub Personal Access Token (PAT).
+   - Ingests repository files (up to a 150 KB context window) to give the model full structural awareness across interconnected files.
+   - Prompts OpenAI or Azure OpenAI (supporting both API keys and Azure AD token auth) to return strict JSON containing a concise one-liner commit message (max 10 words, avoiding mid-sentence cuts), detailed PR explanation, and file diffs.
+
+4. **Safety Sandbox & Verification**:
+   - Creates in-memory backups (`.bak`) of any modified files.
+   - Auto-detects and runs available test runners (`pytest`, `npm test`, `cargo test`, `go test`).
+   - If tests fail, all files are immediately reverted and execution aborts.
+
+5. **Attribution & Pull Request Creation**:
+   - Attributed to your personal GitHub profile via `GIT_COMMIT_AUTHOR_NAME` and `GIT_COMMIT_AUTHOR_EMAIL`.
+   - Creates a unique branch (`branches-<random>`), commits with the one-liner message, pushes to origin, and opens a Pull Request with a structured summary via the GitHub REST API.
 
 ## Setup Instructions
 
